@@ -452,6 +452,39 @@ impl Player {
     }
 }
 
+/// How long a certificate lasts. Apple's rules for TLS servers cap it at 398 days
+/// (825 for a certificate the user trusts by hand), and Safari on iOS won't even offer
+/// "visit this website" for one that breaks them.
+const CERT_DAYS: i64 = 397;
+/// A saved certificate is replaced after this, a month before it would expire.
+const RENEW_AFTER: Duration = Duration::from_secs((CERT_DAYS as u64 - 30) * 24 * 60 * 60);
+
+/// The self-signed certificate's contents: the address and "localhost", a server-auth
+/// purpose (Safari requires one) and dates that start a day early, so a phone whose
+/// clock runs a little behind still accepts it.
+fn cert_params(ip: IpAddr, now: time::OffsetDateTime) -> Result<rcgen::CertificateParams, rcgen::Error> {
+    let mut params = rcgen::CertificateParams::new(vec![ip.to_string(), "localhost".into()])?;
+    params.not_before = now - time::Duration::days(1);
+    params.not_after = now + time::Duration::days(CERT_DAYS);
+    params.key_usages = vec![rcgen::KeyUsagePurpose::DigitalSignature];
+    params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
+    Ok(params)
+}
+
+#[test]
+fn the_certificate_meets_apples_rules() {
+    let now = time::OffsetDateTime::now_utc();
+    let p = cert_params("10.0.1.108".parse().unwrap(), now).unwrap();
+    assert!((p.not_after - p.not_before).whole_days() <= 398);
+    assert!(p.not_before < now && p.not_after > now);
+    assert_eq!(p.extended_key_usages, vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth]);
+    assert!(p.subject_alt_names.iter().any(|n| matches!(n, rcgen::SanType::IpAddress(ip) if ip.to_string() == "10.0.1.108")));
+    let cert = p.self_signed(&rcgen::KeyPair::generate().unwrap()).expect("it can be signed");
+    // The serverAuth purpose (1.3.6.1.5.5.7.3.1), as it sits in the signed certificate.
+    let server_auth = [0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
+    assert!(cert.der().windows(server_auth.len()).any(|w| w == server_auth));
+}
+
 /// HTTPS config with a self-signed certificate. Phones only expose the tilt
 /// sensor to secure pages, and a self-signed one counts once the player taps
 /// past the browser's warning.
@@ -459,12 +492,23 @@ fn tls_config(ip: IpAddr) -> Result<Arc<ServerConfig>, Box<dyn Error>> {
     // Saved, so a phone's "proceed anyway" survives restarts. One per address: a
     // certificate names the address it was made for.
     let ip_name = ip.to_string().replace(':', "_");
-    let (cert_file, key_file) = (data_dir().join(format!("tls-{ip_name}-cert.der")), data_dir().join(format!("tls-{ip_name}-key.der")));
-    let (cert, key) = match (fs::read(&cert_file), fs::read(&key_file)) {
-        (Ok(cert), Ok(key)) => (cert, key),
-        _ => {
-            let made = rcgen::generate_simple_self_signed(vec![ip.to_string(), "localhost".into()])?;
-            let (cert, key) = (made.cert.der().to_vec(), made.signing_key.serialize_der());
+    let dir = data_dir();
+    // Version 1 certificates lasted from 1975 to 4096 and had no server-auth purpose, which
+    // Safari on iOS refuses outright. Nothing reads them any more.
+    let _ = fs::remove_file(dir.join(format!("tls-{ip_name}-cert.der")));
+    let _ = fs::remove_file(dir.join(format!("tls-{ip_name}-key.der")));
+    let (cert_file, key_file) = (dir.join(format!("tls2-{ip_name}-cert.der")), dir.join(format!("tls2-{ip_name}-key.der")));
+    // Made again once a saved one is older than RENEW_AFTER, well before it expires.
+    let fresh = |file: &PathBuf| {
+        fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < RENEW_AFTER)
+    };
+    let saved = if fresh(&cert_file) && fresh(&key_file) { fs::read(&cert_file).ok().zip(fs::read(&key_file).ok()) } else { None };
+    let (cert, key) = match saved {
+        Some(pair) => pair,
+        None => {
+            let key_pair = rcgen::KeyPair::generate()?;
+            let cert = cert_params(ip, time::OffsetDateTime::now_utc())?.self_signed(&key_pair)?;
+            let (cert, key) = (cert.der().to_vec(), key_pair.serialize_der());
             fs::write(&cert_file, &cert)?;
             fs::write(&key_file, &key)?;
             (cert, key)
