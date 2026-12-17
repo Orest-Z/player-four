@@ -6,13 +6,14 @@ license = "MIT"
 
 # The PC side: phones become virtual Xbox controllers, with a small window and tray icon.
 [dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "links"] }
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "links", "clipboard"] } # clipboard: the Copy link button
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 qrcode = { version = "0.14.1", default-features = false }
 rcgen = { version = "0.14.10", default-features = false, features = ["ring"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 # rust-crypto: pure Rust, so no C toolchain or OpenSSL needed to build.
-str0m = { version = "0.25.0", default-features = false, features = ["rust-crypto"] }
+time = { version = "0.3", default-features = false, features = ["std"] } # certificate dates
+str0m ={ version = "0.25.0", default-features = false, features = ["rust-crypto"] }
 tray-icon = "0.26.1"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] } # the new-version check
 vigem-client = { version = "0.1.4", features = ["unstable_xtarget_notification"] } # rumble from games
