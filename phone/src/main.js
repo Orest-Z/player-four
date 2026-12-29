@@ -116,14 +116,14 @@ bindTriggers(document, pad, changed);
 bindSticks(document, pad, changed);
 bindDpads(document, pad, changed);
 bindPedals(document, pad, changed);
-steering.bindWheel(/** @type {Element} */ (document.querySelector('#wheel-zone')));
+const resetWheel = steering.bindWheel(/** @type {Element} */ (document.querySelector('#wheel-zone')));
 
 // Let go of everything when the phone locks or switches apps; the PC also does this on its own
 // if packets stop arriving.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   Object.assign(pad, neutralPad());
-  changed();
+  resetWheel(); // also sends the neutral pad
 });
 // No pinch-zoom or double-tap zoom on iOS, where touch-action alone doesn't stop them.
 document.addEventListener('gesturestart', e => e.preventDefault());
