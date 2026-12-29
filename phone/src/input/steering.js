@@ -160,11 +160,15 @@ export function createSteering(pad, changed) {
         settling = wheel ? requestAnimationFrame(settle) : 0;
       };
 
-      track(zone, {
+      const stopReturn = () => {
+        clearTimeout(holding);
+        cancelAnimationFrame(settling);
+      };
+
+      const resetTouch = track(zone, {
         down(e, o) {
           if (kind !== 'touch') return;
-          clearTimeout(holding);
-          cancelAnimationFrame(settling);
+          stopReturn();
           zone.classList.add('on', 'used');
           buzz();
           grip = null;
@@ -184,6 +188,15 @@ export function createSteering(pad, changed) {
           if (cfg.returns) holding = setTimeout(settle, cfg.rotation > 360 ? REGRAB_MS : 0);
         },
       });
+
+      return () => {
+        resetTouch();
+        stopReturn();
+        zone.classList.remove('on');
+        grip = null;
+        side = wheel = 0;
+        set(0);
+      };
     },
 
     /**

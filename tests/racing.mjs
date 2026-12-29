@@ -78,6 +78,19 @@ await sleep(800);
 x = xinput();
 check('900° wheel: let go → back to center', /LX=0 /.test(x), x);
 
+// Switch apps while the wheel is waiting for a re-grip.
+await touch('touchStart', [rim(0)]);
+await turnWheel(0, 360);
+await touch('touchEnd', []);
+await js(`{
+  Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+  try { document.dispatchEvent(new Event('visibilitychange')); }
+  finally { delete document.hidden; }
+}`);
+await sleep(300); // just past the 250 ms re-grip delay
+x = xinput();
+check('the wheel stays centered after switching apps', /LX=0\b/.test(x), x);
+
 // Sliding instead of turning still works.
 await click('#settings-btn');
 await sleep(400);

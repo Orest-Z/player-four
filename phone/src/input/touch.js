@@ -40,6 +40,8 @@ export function track(el, on) {
     on.up();
   };
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, release);
+  // A page can go into the background without a final pointer event.
+  return () => { id = -1; };
 }
 
 /**
